@@ -1490,27 +1490,24 @@ public class MainApplication {
     private static final class DefaultNativeOsCallback implements NativeOsCallback {
         @Override
         public void openFiles(List<File> files) {
-            final ExecutorService executor = Executors.newSingleThreadExecutor(
-                    Utils.newThreadFactory("openFiles-%d", Thread.NORM_PRIORITY));
-            try {
-                executor.submit(new OpenFileTask(files, null) {
-                    @Override
-                    protected void realRun() throws SAXException, IOException, OsmTransferException {
-                        // Wait for JOSM startup is advanced enough to load a file
-                        while (mainFrame == null || !mainFrame.isVisible()) {
-                            try {
-                                Thread.sleep(25);
-                            } catch (InterruptedException e) {
-                                Logging.warn(e);
-                                Thread.currentThread().interrupt();
-                                return;
-                            }
+            if (MainApplication.getMainFrame() != null && MainApplication.getMainFrame().isVisible()) {
+                MainApplication.worker.submit(new OpenFileTask(files, null));
+            } else {
+                final Thread t = Utils.newThreadFactory("openFiles-%d", Thread.NORM_PRIORITY).newThread(() -> {
+                    // Wait until JOSM startup is advanced enough to load a file
+                    while (MainApplication.getMainFrame() == null || !MainApplication.getMainFrame().isVisible()) {
+                        try {
+                            Thread.sleep(25);
+                        } catch (InterruptedException e) {
+                            Logging.warn(e);
+                            Thread.currentThread().interrupt();
+                            return;
                         }
-                        super.realRun();
                     }
+                    MainApplication.worker.submit(new OpenFileTask(files, null));
                 });
-            } finally {
-                executor.shutdown();
+                t.setDaemon(true);
+                t.start();
             }
         }
 
